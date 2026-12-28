@@ -1,13 +1,31 @@
 local sites = json.decode(LoadResourceFile(GetCurrentResourceName(), 'sites.json'))
+local function feedback(msg)
+    print('[agc-toll] '..msg)
+    BeginTextCommandThefeedPost('STRING')
+    AddTextComponentSubstringPlayerName(msg)
+    EndTextCommandThefeedPostTicker(false,false)
+end
+
 RegisterCommand('tollsite', function(_, args)
-    local row = sites[args[1] or '']
+    local key=(args[1] or 'ocean'):lower()
+    local row=sites[key]
     if not row then
-        print('Usage /tollsite ocean | senora | ls | palomino | olympic | perro')
+        feedback('/tollsite ocean | senora | ls | palomino | olympic | perro')
         return
     end
-    local a = row[tonumber(args[2]) == 2 and 3 or 2]
-    SetNewWaypoint(a[1], a[2])
-    print(('GPS set to %s'):format(row[1]))
+    local direction=tonumber(args[2])==2 and 2 or 1
+    local a=row[direction+1]
+    SetNewWaypoint(a[1]+0.0,a[2]+0.0)
+    Wait(100)
+    local blip=GetFirstBlipInfoId(8)
+    if IsWaypointActive() and DoesBlipExist(blip) then
+        local p=GetBlipCoords(blip)
+        if (p.x-a[1])^2+(p.y-a[2])^2<100^2 then
+            feedback(('GPS set to %s (direction %d)'):format(row[1],direction))
+            return
+        end
+    end
+    feedback('Could not confirm waypoint for '..row[1]..'. Check your map.')
 end, false)
 
 RegisterCommand('tollcheck', function()
