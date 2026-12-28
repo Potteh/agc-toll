@@ -68,7 +68,22 @@ CreateThread(function()
         Wait(400)
     end
 end)
--- Keep the local barrier clear of ambient traffic and vehicles already underneath.
+-- Keep idle arms out of ambient traffic collision. Only a player approaching
+-- a closed gate needs a physical stop. Payment remains server-authoritative.
+local function traffic(g,x,y,speed,npc,now)
+    if math.abs(x)>5.5 or y < -85 or y > 16 then return end
+    if (x<0 and 1 or 2)~=g.k and math.abs(x)>1.1 then return end
+    if npc then
+        -- Look ahead about two seconds, allowing extra room for highway speeds.
+        local distance=math.min(85,math.max(35,2*speed+12))
+        if y>=-12 or (speed>0.5 and y>=-distance) then
+            g.hold=now+1800
+        end
+    elseif y>=-30 and y<=9 then
+        g.playerUntil=now+350
+        if g.angle>0 and y>=-3 then g.hold=now+1100 end
+    end
+end
 CreateThread(function()
     while true do
         if next(gates) then
@@ -76,12 +91,14 @@ CreateThread(function()
             for _,v in ipairs(GetGamePool('CVehicle')) do
                 local p=GetEntityCoords(v)
                 for _,g in pairs(gates) do
-                    if math.abs(g.r.z-p.z)<4 then
-                        local x,y=LocalRoad(g.r,p)
-                        if math.abs(x)<4.5 and (x<0 and 1 or 2)==g.k and y>-18 and y<12 then
+                    local r=g.r
+                    if math.abs(r.z-p.z)<6 then
+                        local x,y=LocalRoad(r,p)
+                        if math.abs(x)<=5.5 and y>=-85 and y<=16 then
                             local ped=GetPedInVehicleSeat(v,-1)
-                            if (ped~=0 and not IsPedAPlayer(ped)) or (g.angle>0 and y>-1 and y<10) then
-                                g.hold=now+1100
+                            if ped~=0 then
+                                local vel=GetEntityVelocity(v)
+                                traffic(g,x,y,vel.y*r.c-vel.x*r.s,not IsPedAPlayer(ped),now)
                             end
                         end
                     end
@@ -107,7 +124,12 @@ CreateThread(function()
                 if not g.alongX then qx,qy=sb,0 end
                 SetEntityCollision(g.obj,false,false)
                 SetEntityQuaternion(g.obj,ch*qx-sh*qy,sh*qx+ch*qy,sh*cb,ch*cb)
-                if a==0 then SetEntityCollision(g.obj,true,true) end
+                g.solid=false
+            end
+            local solid=a==0 and GetGameTimer()<(g.playerUntil or 0)
+            if solid~=g.solid and DoesEntityExist(g.obj) then
+                SetEntityCollision(g.obj,solid,solid)
+                g.solid=solid
             end
         end
         Wait(next(gates) and 0 or 300)
