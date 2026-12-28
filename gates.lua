@@ -1,33 +1,70 @@
 local gates,alerts={},{}
-local model=joaat('agc_bar')
+local arm=joaat('prop_sec_barier_02b')
+local hut=joaat('prop_air_sechut_01')
 local function remove(g)
-    if DoesEntityExist(g.obj) then DeleteEntity(g.obj) end
+    for _,obj in pairs({g.obj,g.booth}) do
+        if DoesEntityExist(obj) then DeleteEntity(obj) end
+    end
+end
+local function spawn(hash,r,x,y,z)
+    local obj=CreateObjectNoOffset(hash,r.x+x*r.c-y*r.s,r.y+x*r.s+y*r.c,r.z+z,false,false,false)
+    if obj==0 then return end
+    SetEntityAsMissionEntity(obj,true,true)
+    FreezeEntityPosition(obj,true)
+    SetEntityCollision(obj,false,false)
+    SetEntityHeading(obj,r.h)
+    return obj
 end
 local function create(r,k,id)
     local side=k==1 and -1 or 1
-    local x,y=side*4.12,2.56
-    local obj=CreateObjectNoOffset(model,r.x+x*r.c-y*r.s,r.y+x*r.s+y*r.c,r.z+1.12,false,false,false)
-    if obj==0 then return end
-    FreezeEntityPosition(obj,true)
-    SetEntityCollision(obj,false,false)
-    gates[id]={obj=obj,r=r,k=k,angle=88,hold=GetGameTimer()+750}
+    local lo,hi=GetModelDimensions(arm)
+    local alongX=hi.x-lo.x>=hi.y-lo.y
+    local low,high=lo.y,hi.y
+    if alongX then low,high=lo.x,hi.x end
+    -- Put the short counterweight outside the lane and rotate about the model origin.
+    local sign=high>=-low and 1 or -1
+    local yaw=r.h+(side==1 and 180 or 0)-(alongX and 0 or 90)+(sign<0 and 180 or 0)
+    local obj=spawn(arm,r,side*4.12,2.56,1.05-(lo.z+hi.z)/2)
+    if not obj then return end
+    gates[id]={obj=obj,r=r,k=k,angle=88,hold=GetGameTimer()+750,
+        yaw=math.rad(yaw)/2,alongX=alongX,sign=sign}
+end
+local function load(hash)
+    if not IsModelInCdimage(hash) or not IsModelValid(hash) then return false end
+    RequestModel(hash)
+    return HasModelLoaded(hash)
 end
 CreateThread(function()
+    local requested=false
     while true do
         local pos=GetEntityCoords(PlayerPedId())
         local nearby=false
         for _,r in ipairs(Roads) do
             local x,y=LocalRoad(r,pos)
             local near=x*x+y*y<145^2 and math.abs(r.z-pos.z)<50
-            if near then nearby=true;RequestModel(model) end
+            if near then nearby=true end
             for k=1,2 do
                 local id=r.id..':'..k
                 local g=gates[id]
-                if near and not g and HasModelLoaded(model) then create(r,k,id)
-                elseif not near and g then remove(g);gates[id]=nil end
+                if g and (not near or not DoesEntityExist(g.obj)) then
+                    remove(g)
+                    gates[id],g=nil,nil
+                end
+                if near and not g and load(arm) then
+                    create(r,k,id)
+                    g=gates[id]
+                end
+                if g and k==2 and not g.booth and load(hut) then
+                    local lo,hi=GetModelDimensions(hut)
+                    g.booth=spawn(hut,r,4.65-lo.x,-1.5,-lo.z)
+                end
             end
         end
-        if not nearby and HasModelLoaded(model) then SetModelAsNoLongerNeeded(model) end
+        if requested and not nearby then
+            SetModelAsNoLongerNeeded(arm)
+            SetModelAsNoLongerNeeded(hut)
+        end
+        requested=nearby
         Wait(400)
     end
 end)
@@ -60,14 +97,16 @@ CreateThread(function()
         for id,g in pairs(gates) do
             local open=GlobalState[id]~=false or GetGameTimer()<g.hold
             local a=open and math.min(88,g.angle+dt*150) or math.max(0,g.angle-dt*70)
-            if g.angle~=a or not g.ready then
+            if DoesEntityExist(g.obj) and (g.angle~=a or not g.ready) then
                 g.ready=true
                 g.angle=a
-                local h=math.rad(g.r.h+(g.k==2 and 180 or 0))/2
-                local b=-math.rad(a)/2
-                local sh,ch,sb,cb=math.sin(h),math.cos(h),math.sin(b),math.cos(b)
+                local sh,ch=math.sin(g.yaw),math.cos(g.yaw)
+                local b=math.rad(a)*g.sign/2
+                local sb,cb=math.sin(b),math.cos(b)
+                local qx,qy=0,-sb
+                if not g.alongX then qx,qy=sb,0 end
                 SetEntityCollision(g.obj,false,false)
-                SetEntityQuaternion(g.obj,-sh*sb,ch*sb,sh*cb,ch*cb)
+                SetEntityQuaternion(g.obj,ch*qx-sh*qy,sh*qx+ch*qy,sh*cb,ch*cb)
                 if a==0 then SetEntityCollision(g.obj,true,true) end
             end
         end
@@ -88,5 +127,6 @@ AddEventHandler('onResourceStop',function(res)
     if res~=GetCurrentResourceName() then return end
     for _,g in pairs(gates) do remove(g) end
     for b in pairs(alerts) do RemoveBlip(b) end
-    SetModelAsNoLongerNeeded(model)
+    SetModelAsNoLongerNeeded(arm)
+    SetModelAsNoLongerNeeded(hut)
 end)
