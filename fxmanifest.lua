@@ -1,0 +1,17 @@
+fx_version 'cerulean'
+game 'gta5'
+author 'AGC'
+description 'AGC Highway Network'
+version '0.4.0'
+this_is_a_map 'yes'
+files { 'stream/agc_plaza.ytyp' }
+data_file 'DLC_ITYP_REQUEST' 'stream/agc_plaza.ytyp'
+file 'sites.json'
+client_script 'survey.lua'
+dependency 'qb-core'
+dependency '/onesync'
+file 'stream/agc_gate.ytyp'
+data_file 'DLC_ITYP_REQUEST' 'stream/agc_gate.ytyp'
+shared_scripts {'config.lua','roads.lua'}
+server_script 'server.lua'
+client_script 'gates.lua'
